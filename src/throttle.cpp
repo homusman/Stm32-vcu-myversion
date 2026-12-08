@@ -20,6 +20,7 @@
 
 #include "throttle.h"
 #include "my_math.h"
+#include "speedoffset.h"
 
 #define POT_SLACK 200
 
@@ -152,7 +153,7 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
     speed *= -1;
   }
 
-  if (dir == 0) // neutral no torque command
+  if (dir != 1 && dir != -1) // neutral/park/invalid: no torque command
   {
     return 0;
   }
@@ -205,6 +206,17 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
   } else   // pedal not changed
   {
     potnom = TempAvgPos; // use the averaged pedal
+  }
+
+  // Opt-in unified creep/lift-off regen in Drive. Keep the brake branch
+  // above and legacy Reverse behaviour. Blend endpoints so full pedal
+  // retains throtmax and creep is not simply added to driver torque.
+  if (dir == 1 && Param::GetBool(Param::spdoffset)) {
+    float offset = SpeedOffset::Endpoint(
+        speed, Param::GetFloat(Param::creeptorque),
+        Param::GetFloat(Param::creepzerorpm), regenRpm,
+        noregenreq ? 0.0f : regenmax);
+    return SpeedOffset::Blend(potnom, offset, throtmax);
   }
 
   // Do clever bits for regen and such.
