@@ -36,7 +36,6 @@ public:
   static void IdcLimitCommand(float &finalSpnt, float idc);
   static void SpeedLimitCommand(float &finalSpnt, int speed);
   static float RampThrottle(float finalSpnt);
-  static float EaseZeroCrossing(float target);
   static void ResetTorqueEasing();
   static void TrackTorqueEasing(float actual);
   static int potmin[2];

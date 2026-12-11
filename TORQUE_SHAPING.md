@@ -1,60 +1,39 @@
-# Experimental zero-crossing take-up and pedal shaping
+# Experimental torque-band easing and pedal shaping
 
-These controls are independent of spdoffset. All new defaults preserve the
-existing pedal mapping and torque pipeline. This is torque request shaping,
-not measured active damping or a confirmed cure for the EV86 oscillation.
+Defaults preserve existing behavior. Easing uses the existing throttleRamped
+float state in RampThrottle; there is no separate timer or integrator.
 
 | Parameter | Range | Default | Effect |
 |---|---|---|---|
-| zcup | 0–100 %/10ms | 0 | Maximum build-up of positive drive torque during take-up; 0 bypasses this side |
-| zcdown | 0–100 %/10ms | 0 | Maximum build-up of negative regen torque during take-up; 0 bypasses this side |
-| zctime | 0–5000 ms | 0 | Duration of each take-up window; 0 disables |
-| pedalcurve | 0–100 % | 0 | Blend from linear (0) to quadratic (100) pedal travel |
+| zcband | 0-10 torque % | 0 | Symmetric band half-width around zero; 0 disables |
+| zctransition | 0-5000 ms | 0 | Zero-to-band-edge time at the easing rate; 0 disables |
+| pedalcurve | 0-100 % | 0 | Linear-to-quadratic pedal blend |
 
-Slew units are normalized torque percentage points per 10 ms, not percent of
-the current torque. For example, 0.2 means 20 percentage points per second.
-This is a unit illustration, not a hardware-specific tuning recommendation.
-Parameter IDs 160–163 are new; no existing saved parameter ID is repurposed.
+rate [%/ms] = zcband / zctransition
 
-## Torque take-up
+Each 10 ms tick allows zcband * 10 / zctransition percentage points. Example:
+2% and 100 ms gives 0.2 percentage points per tick. Full -band to +band takes
+2 * zctransition. A slower native ramp increases the actual transition time.
+Torque % means normalized torque, not pedal travel or Nm. Configure the band
+using actual drivetrain torque scaling; a low percentage alone does not
+establish safety.
 
-Starting from zero, or reversing requested torque polarity, starts a zctime
-window. Torque of the previous sign is removed immediately; magnitude of
-the new sign builds no faster than zcup (positive) or zcdown (negative).
-These signs are relative to selected travel direction, not rotor direction.
-This applies to either torque sign
-and Drive/Reverse, upstream of the existing rolling-direction correction.
-Same-sign reductions and explicit zero requests pass immediately through this
-stage. Reaching the requested torque early does not restart the timer.
-Returning to zero or reversing sign rearms it; there is no zero deadband.
+The limit applies to both torque signs and both directions of change,
+including brake regen. Small previous-sign torque can remain during a
+crossing. Native candidates entering from outside stop at the near band edge;
+eased steps stop at the far edge before native ramping resumes next tick.
+This prevents large requests skipping the band. Outside, native ramping applies.
+Explicit upstream zero/fault requests, Neutral/Park/Off, invalid direction,
+direction changes and hard limits override easing and clear/track ramp state.
 
-When the window expires, the extra slew limit ends and the native ramp resumes
-authority. If the request is still far from the output, this can produce a
-steeper rise (especially since native negative torque ramping may differ).
-Choose duration and slew together; duration is not a guarantee of smooth
-settling for arbitrarily large requests. This is not a global torque slew cap.
+Enabled pipeline: pedal averaging -> pedalcurve -> torque mapping -> native
+ramp with band limit -> voltage/current/speed/temperature and absolute limits
+-> direction mapping -> inverter. Final limited float output feeds back into
+the ramp. Either parameter zero preserves the original limits-before-ramp path.
+The existing pedal limp policy and BMS integration are unchanged.
 
-Brake-requested regen is eased with zcdown too. Positive torque is removed
-immediately on braking, then negative torque builds from zero. The native
-brake-regen engagement ramp also applies, so whichever is slower wins.
-No extra delay is added to releasing drive torque or reducing regen.
-Easing brake regen delays its contribution to deceleration; the service brake
-must provide the required braking independently.
-Neutral, Park, invalid direction, leaving Run and direction changes reset state.
-Upstream zero returns, including pedal fault returns, clear retained torque.
-The existing one-valid-pedal/dual-channel limp policy is unchanged.
-
-With easing enabled the pipeline is:
-
-pedal/deadband -> existing pedal averaging -> pedalcurve -> creep/regen map
--> zero-crossing easing -> native ramp -> voltage/current/speed/temperature
-limits -> absolute torque bounds -> motor direction and motor-specific mapping.
-
-Post-limit output is fed back to both slew states, so they do not accumulate
-hidden torque above a hard limit. Hard limits can cut torque immediately.
-With both zcup=0 and zcdown=0, or with zctime=0, the original limits-before-native-ramp ordering
-is retained, including its existing limitations. This intentional difference
-is necessary to prevent the new stateful feature overriding a hard limit.
+IDs 164/165 are new. Experimental zcup/zcdown/zctime IDs 160/163/161 are retired,
+so old saved settings cannot silently become band/time. Pedalcurve keeps 162.
 
 ## Pedal curve
 
@@ -71,19 +50,22 @@ Forward and Reverse both use the same curve.
 
 ## Validation and testing
 
-Host tests cover pedal bounds/endpoints/monotonicity, disabled behaviour,
-launch, both crossing directions, zero rearming, time expiry, reductions,
-brake regen easing, independent rates, direction changes, Park/Neutral, and tracking hard-limit cuts.
-The integration test harness compiles the actual throttle source and extracts
-the actual ProcessThrottle function with minimal host hardware stubs; it is
-not a full embedded build or substitute for inverter/hardware validation.
+Run python tests/run_torque_shaping_tests.py (Python 3 and g++, or CXX).
+Tests cover pedal shaping, band entry/exit, both crossings, symmetric changes,
+small requests, tick scaling, short/long times, native slower ramps, brake regen,
+disabled settings, direction/reset behavior, and hard voltage/temperature cuts.
+The harness compiles actual throttle source and extracts ProcessThrottle with
+host hardware stubs. Full STM32 build and hardware validation remain required.
+Log target, final potnom, speed, brake, direction and motor commands.
 
-Keep spdoffset off initially to isolate these controls. First compare pedalcurve
-alone, then configure zcup, zcdown and zctime. Log pedal, request, final potnom,
-signed rpm, brake, direction and motor torque commands. A zero-crossing slew
-limit reduces excitation; sustained 2 Hz resonance may still need a separate
-diagnosis. Existing pedal averaging, BMS-limit integration and speed freshness
-remain separate concerns.
+## Resolution
 
-Run all host tests with: python tests/run_torque_shaping_tests.py
-Requires Python 3 and g++ (or set CXX to the compiler executable).
+Easing, ramp feedback, ProcessThrottle return and SetTorque input use float;
+telemetry potnom is not read back into this torque path. The IS300H driver
+scales MG2 by 3500/100, truncates to integer, then packs signed 16-bit torque
+into two bytes. One raw count is 100/3500 = 0.028571 torque percentage points.
+Fractional-count easing increments remain in float state and accumulate across
+ticks. The integration regression checks 0.001 percentage-point increments:
+raw output remains zero through tick 28, then becomes +/-1 at tick 29.
+Driver scaling/packing was checked against the repository's GS450H.cpp/.h;
+that driver is absent from this partial local checkout and is not host-built.

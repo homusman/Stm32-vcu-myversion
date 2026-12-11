@@ -20,45 +20,19 @@ int main() {
   assert(near(Pedal(50, 100), 25));
   assert(near(Pedal(50, 50), 37.5f));
 
-  ZeroCrossing z;
-  assert(z.Step(20, 0, 0, 200, 10, 1, false) == 20); // disabled slew
-  assert(z.Step(-20, 1, 1, 0, 10, 1, false) == -20); // disabled duration
-  z.Reset();
-  assert(z.Step(20, 1, 1, 30, 10, 1, false) == 1); // initial take-up
-  assert(z.Step(20, 1, 1, 30, 10, 1, false) == 2);
-  assert(z.Step(20, 1, 1, 30, 10, 1, false) == 3);
-  assert(z.Step(20, 1, 1, 30, 10, 1, false) == 20); // bounded time window
-  assert(z.Step(30, 1, 1, 30, 10, 1, false) == 30); // no global slew
-  assert(z.Step(-20, 1, 1, 30, 10, 1, false) == -1); // sign reversal
-  assert(z.Step(-20, 1, 1, 30, 10, 1, false) == -2);
-  assert(near(z.Step(-0.5f, 1, 1, 30, 10, 1, false), -0.5f)); // immediate cut
-  assert(z.Step(0, 1, 1, 30, 10, 1, false) == 0);
-  assert(z.Step(20, 1, 1, 30, 10, 1, false) == 1); // rearm on zero
-  assert(z.Step(20, 1, 1, 30, 10, -1, false) == 1); // direction reset
-  assert(z.Step(20, 1, 1, 30, 10, 0, false) == 0);
-  assert(z.Step(20, 1, 1, 30, 10, 2, false) == 0); // Park
-  assert(z.Step(-20, 1, 1, 30, 10, 1, true) == -1); // brake regen eased
-  assert(z.Step(0, 1, 1, 30, 10, 1, true) == 0);
-  assert(z.Step(20, 1, 1, 30, 10, 1, false) == 1);
-  z.Track(0.25f); // battery/temperature limit reduced actual output
-  assert(near(z.Step(20, 1, 1, 30, 10, 1, false), 1.25f));
-  z.Reset();
-  assert(near(z.Step(20, 1, 1, 15, 10, 1, false), 1));
-  assert(near(z.Step(20, 1, 1, 15, 10, 1, false), 1.5f));
-  z.Reset();
-  assert(near(z.Step(20, 1, 1, 100, 5, 1, false), 0.5f));
-  z.Reset();
-  assert(near(z.Step(20, 0.3f, 0.1f, 100, 10, 1, false), 0.3f));
-  assert(near(z.Step(-20, 0.3f, 0.1f, 100, 10, 1, false), -0.1f));
-  assert(near(z.Step(-20, 0.3f, 0.1f, 100, 10, 1, true), -0.2f));
-  assert(z.Step(20, 0.3f, 0.1f, 100, 10, 1, true) == 0);
-  assert(z.Step(20, 0, 0.1f, 100, 10, 1, false) == 20);
-  assert(near(z.Step(-20, 0, 0.1f, 100, 10, 1, false), -0.1f));
-  // Alternating torque requests cannot carry old-sign torque across zero.
-  z.Reset();
-  for (int i = 0; i < 1000; ++i) {
-    float target = i % 2 ? 10 : -10;
-    float output = z.Step(target, 0.2f, 0.2f, 100, 10, 1, false);
-    assert(output * target >= 0 && std::fabs(output) <= 0.2001f);
-  }
+  assert(LimitBand(0, 20, 0, 100, 10) == 20);
+  assert(LimitBand(0, -20, 5, 0, 10) == -20);
+  assert(near(LimitBand(0, 20, 5, 100, 10), 0.5f));
+  assert(near(LimitBand(0, -20, 5, 100, 5), -0.25f));
+  assert(LimitBand(20, -20, 5, 100, 10) == 5);
+  assert(LimitBand(-20, 20, 5, 100, 10) == -5);
+  float output = 5;
+  for (int i=0; i<20; ++i) output = LimitBand(output, -20, 5, 100, 10);
+  assert(near(output, -5)); // full crossing is twice the transition time
+  assert(LimitBand(output, -20, 5, 100, 10) == -20);
+  assert(near(LimitBand(1, 0.1f, 5, 100, 10), 0.5f));
+  assert(near(LimitBand(-1, -0.1f, 5, 100, 10), -0.5f));
+  assert(near(LimitBand(0, 0.1f, 5, 100, 10), 0.1f));
+  assert(LimitBand(0, 20, 5, 1, 10) == 5); // no overshoot
+  assert(near(LimitBand(0, 0.05f, 5, 5000, 10), 0.01f));
 }

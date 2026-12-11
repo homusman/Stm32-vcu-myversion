@@ -20,13 +20,18 @@
  */
 
 #define VER 2.40A
+// The Makefile supplies the checked-out Git revision; other build paths are
+// explicitly unidentified rather than pretending to be the base release.
+#ifndef ZV_GIT_REV
+#define ZV_GIT_REV unversioned
+#endif
 
 /* Entries must be ordered as follows:
    1. Saveable parameters (id != 0)
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding new parameter!): 164
+// Next param id (increase when adding new parameter!): 166
 /*              category     name         unit       min     max     default id
  */
 #define PARAM_LIST                                                             \
@@ -53,9 +58,8 @@
   PARAM_ENTRY(CAT_SETUP, UseRS232, ONOFF, 0, 1, 0, 155)                        \
   PARAM_ENTRY(CAT_SETUP, DriveInhibit, DRIVEINHIBITMODES, 0, 1, 0, 156)        \
   PARAM_ENTRY(CAT_THROTTLE, spdoffset, ONOFF, 0, 1, 0, 157)                   \
-  PARAM_ENTRY(CAT_THROTTLE, zcup, "%/10ms", 0, 100, 0, 160)                  \
-  PARAM_ENTRY(CAT_THROTTLE, zcdown, "%/10ms", 0, 100, 0, 163)                \
-  PARAM_ENTRY(CAT_THROTTLE, zctime, "ms", 0, 5000, 0, 161)                   \
+  PARAM_ENTRY(CAT_THROTTLE, zcband, "%", 0, 10, 0, 164)                       \
+  PARAM_ENTRY(CAT_THROTTLE, zctransition, "ms", 0, 5000, 0, 165)              \
   PARAM_ENTRY(CAT_THROTTLE, pedalcurve, "%", 0, 100, 0, 162)                 \
   PARAM_ENTRY(CAT_THROTTLE, creeptorque, "%", 0, 20, 0, 158)                  \
   PARAM_ENTRY(CAT_THROTTLE, creepzerorpm, "rpm", 1, 10000, 300, 159)           \
@@ -289,7 +293,7 @@
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".
 // clang-format off
-#define VERSTR STRINGIFY(4=VER)
+#define VERSTR STRINGIFY(4=VER) "-git." STRINGIFY(ZV_GIT_REV)
 // clang-format on
 
 #define PININFUNCS                                                             \

@@ -18,65 +18,26 @@ inline float Pedal(float percent, float curve) {
   return percent * (1.0f - curve * 0.01f * (1.0f - p));
 }
 
-class ZeroCrossing {
-public:
-  ZeroCrossing() : applied(0), remainingMs(0), direction(0) {}
-  void Reset() { applied = 0; remainingMs = 0; direction = 0; }
-  // Feed back the post-limit request, avoiding hidden state above hard limits.
-  void Track(float actual) { applied = actual; }
-
-  // Slew is torque percentage points per 10 ms; dt is explicit for host tests.
-  // Only magnitude increases are eased. Reductions and zero requests pass
-  // immediately. A sign reversal sheds old torque before building the new sign.
-  float Step(float target, float upSlew, float downSlew, uint32_t durationMs,
-             uint32_t dtMs, int selectedDirection, bool brake) {
-    if (selectedDirection != 1 && selectedDirection != -1) {
-      Reset();
-      return 0;
-    }
-    if (direction != selectedDirection) {
-      Reset();
-      direction = selectedDirection;
-    }
-    // Brake can never retain positive drive torque; negative brake torque
-    // uses the same configurable easing as lift-off regen.
-    if (brake && target > 0) target = 0;
-    const float slew = target >= 0 ? upSlew : downSlew;
-    if (!(slew > 0) || durationMs == 0) {
-      remainingMs = 0;
-      applied = target;
-      return target;
-    }
-    if (target == 0) {
-      applied = 0;
-      remainingMs = 0;
-      return 0;
-    }
-    const bool reversal = (target > 0 && applied < 0) ||
-                          (target < 0 && applied > 0);
-    if (applied == 0 || reversal) {
-      applied = 0;
-      remainingMs = durationMs;
-    }
-    if (remainingMs > 0) {
-      const uint32_t easedMs = dtMs < remainingMs ? dtMs : remainingMs;
-      const float delta = slew * (static_cast<float>(easedMs) / 10.0f);
-      if (target > 0 && target > applied + delta)
-        applied += delta;
-      else if (target < 0 && target < applied - delta)
-        applied -= delta;
-      else
-        applied = target;
-      remainingMs -= easedMs;
-    } else {
-      applied = target;
-    }
-    return applied;
+// Constrain the native ramp candidate using its existing output state.
+// Time is zero-to-band-edge; a complete polarity crossing takes 2*time.
+inline float LimitBand(float previous, float candidate, float band,
+                       float timeMs, float dtMs) {
+  if (!(band > 0) || !(timeMs > 0)) return candidate;
+  if (previous > band) return candidate < band ? band : candidate;
+  if (previous < -band) return candidate > -band ? -band : candidate;
+  if (previous == band && candidate >= previous) return candidate;
+  if (previous == -band && candidate <= previous) return candidate;
+  const float delta = band * dtMs / timeMs;
+  if (candidate > previous) {
+    // Stop at the edge before returning to the native rate next tick.
+    const float ceiling = previous + delta < band ? previous + delta : band;
+    return candidate < ceiling ? candidate : ceiling;
   }
-private:
-  float applied;
-  uint32_t remainingMs;
-  int direction;
-};
+  if (candidate < previous) {
+    const float floor = previous - delta > -band ? previous - delta : -band;
+    return candidate > floor ? candidate : floor;
+  }
+  return candidate;
+}
 }
 #endif

@@ -60,7 +60,7 @@ float IDCprevspnt = 0;
 
 // internal variable, reused every time the function is called
 static float throttleRamped = 0.0;
-static TorqueShaping::ZeroCrossing zeroCrossing;
+static int rampDirection = 0;
 static float SpeedFiltered = 0.0;
 
 static float regenlim = 0;
@@ -268,6 +268,13 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
  * @return float Ramped throttle command in percent, range [-100.0, 100.0].
  */
 float Throttle::RampThrottle(float potnom) {
+  const bool easing = Param::GetFloat(Param::zcband) > 0 &&
+                      Param::GetInt(Param::zctransition) > 0;
+  const int direction = Param::GetInt(Param::dir);
+  if (easing && direction != rampDirection) throttleRamped = 0;
+  rampDirection = direction;
+  if (easing && Param::GetBool(Param::din_brake) && potnom > 0) potnom = 0;
+  const float previous = throttleRamped;
   // make sure potnom is within the boundaries of [throtmin, throtmax]
   potnom = MIN(potnom, throtmax);
   potnom = MAX(potnom, throtmin);
@@ -296,34 +303,24 @@ float Throttle::RampThrottle(float potnom) {
     }
   }
 
+  if (easing) {
+    throttleRamped = TorqueShaping::LimitBand(
+        previous, potnom, Param::GetFloat(Param::zcband),
+        Param::GetInt(Param::zctransition), 10);
+    return throttleRamped;
+  }
   return potnom;
 }
 
-float Throttle::EaseZeroCrossing(float target) {
-  static int previousDirection = 0;
-  const int direction = Param::GetInt(Param::dir);
-  if (direction != previousDirection ||
-      (target > 0 && throttleRamped < 0) ||
-      (target < 0 && throttleRamped > 0))
-    throttleRamped = 0;
-  previousDirection = direction;
-  return zeroCrossing.Step(target, Param::GetFloat(Param::zcup),
-                           Param::GetFloat(Param::zcdown),
-                           Param::GetInt(Param::zctime), 10,
-                           direction,
-                           Param::GetBool(Param::din_brake));
-}
-
 void Throttle::ResetTorqueEasing() {
-  zeroCrossing.Reset();
-  // Only change legacy ramp state when the new mode is enabled.
-  if ((Param::GetFloat(Param::zcup) > 0 ||
-       Param::GetFloat(Param::zcdown) > 0) && Param::GetInt(Param::zctime) > 0)
+  if (Param::GetFloat(Param::zcband) > 0 &&
+      Param::GetInt(Param::zctransition) > 0) {
     throttleRamped = 0;
+    rampDirection = 0;
+  }
 }
 
 void Throttle::TrackTorqueEasing(float actual) {
-  zeroCrossing.Track(actual);
   throttleRamped = actual;
 }
 

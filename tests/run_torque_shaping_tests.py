@@ -71,9 +71,8 @@ static void setup() {
   for (int i=0; i<Param::PARAM_COUNT; ++i) Param::Values()[i] = 0;
   Param::SetInt(Param::opmode, MOD_RUN);
   Param::SetInt(Param::dir, 1);
-  Param::SetFloat(Param::zcup, 0.5f);
-  Param::SetFloat(Param::zcdown, 0.2f);
-  Param::SetInt(Param::zctime, 100);
+  Param::SetFloat(Param::zcband, 5);
+  Param::SetInt(Param::zctransition, 100);
   Param::SetFloat(Param::throtramp, 100);
   Param::SetInt(Param::throtramprpm, 20000);
   Param::SetFloat(Param::tmphsmax, 100);
@@ -95,49 +94,42 @@ static void setup() {
 int main() {
   setup();
   utils::request = 20;
-  assert(near(utils::ProcessThrottle(0), 0.5f));
-  assert(near(utils::ProcessThrottle(0), 1));
+  for (int i=1; i<=10; ++i) assert(near(utils::ProcessThrottle(0), i*0.5f));
+  assert(utils::ProcessThrottle(0) == 20); // native ramp outside band
   utils::request = -20;
-  assert(near(utils::ProcessThrottle(0), -0.2f));
-  assert(near(utils::ProcessThrottle(0), -0.4f));
-  // Removing regen is immediate, even with a slow native regen ramp.
-  Throttle::regenRamp = 0.01f;
-  utils::request = -0.05f;
-  assert(near(utils::ProcessThrottle(0), -0.05f));
-  utils::request = 0; // also models upstream fail-safe zero
-  assert(utils::ProcessThrottle(0) == 0);
-  // Brake torque enters through the down-slew, rather than bypassing it.
+  assert(utils::ProcessThrottle(0) == 5); // catch band entry
+  for (int i=1; i<=20; ++i) assert(near(utils::ProcessThrottle(0), 5-i*0.5f));
+  assert(utils::ProcessThrottle(0) == -20);
+  // Brake regen uses the same rate, including across zero.
   setup();
   utils::request = 20;
   assert(near(utils::ProcessThrottle(0), 0.5f));
   Param::SetInt(Param::din_brake, 1);
   utils::request = -10;
-  assert(near(utils::ProcessThrottle(0), -0.2f));
-  utils::request = 10; // defence against positive torque with brake
-  assert(utils::ProcessThrottle(0) == 0);
-  // Hard voltage cut wins over stored positive torque.
+  assert(near(utils::ProcessThrottle(0), 0));
+  assert(near(utils::ProcessThrottle(0), -0.5f));
+  // Native ramp can still be slower than easing.
   setup();
-  utils::request = 20;
-  assert(near(utils::ProcessThrottle(0), 0.5f));
-  Param::SetFloat(Param::udcmin, 100);
-  Param::SetFloat(Param::udc, 90);
+  Throttle::regenRamp = 0.1f;
+  utils::request = -20;
+  assert(near(utils::ProcessThrottle(0), -0.1f));
+  // Explicit zero (including upstream faults) clears retained torque.
+  utils::request = 0;
   assert(utils::ProcessThrottle(0) == 0);
-  Param::SetFloat(Param::udc, 200);
-  assert(near(utils::ProcessThrottle(0), 0.5f));
-  // Hard voltage cut also removes negative torque without ramp delay.
-  setup();
-  utils::request = -10;
-  assert(near(utils::ProcessThrottle(0), -0.2f));
-  Param::SetFloat(Param::udcmin, 100);
-  Param::SetFloat(Param::udclim, 200);
-  Param::SetFloat(Param::udc, 210);
-  assert(utils::ProcessThrottle(0) == 0);
-  setup();
-  utils::request = 10;
-  assert(near(utils::ProcessThrottle(0), 0.5f));
-  Param::SetFloat(Param::tmpm, 110);
-  assert(utils::ProcessThrottle(0) == 0);
-  // Neutral/Park/Off cannot retain either slew state.
+  // Hard voltage and temperature cuts override the ramp and feed back zero.
+  for (int sign=-1; sign<=1; sign+=2) {
+    setup();
+    utils::request = sign*20;
+    assert(near(utils::ProcessThrottle(0), sign*0.5f));
+    Param::SetFloat(Param::udcmin, 100);
+    Param::SetFloat(Param::udclim, 200);
+    Param::SetFloat(Param::udc, sign>0 ? 90 : 210);
+    assert(utils::ProcessThrottle(0) == 0);
+    Param::SetFloat(Param::udc, 150);
+    assert(near(utils::ProcessThrottle(0), sign*0.5f));
+    Param::SetFloat(Param::tmpm, 110);
+    assert(utils::ProcessThrottle(0) == 0);
+  }
   for (int dir=0; dir<=2; dir+=2) {
     setup();
     utils::request = 20;
@@ -146,18 +138,34 @@ int main() {
     assert(utils::ProcessThrottle(0) == 0);
     Param::SetInt(Param::dir, 1);
     assert(near(utils::ProcessThrottle(0), 0.5f));
+    Param::SetInt(Param::dir, -1);
+    assert(near(utils::ProcessThrottle(0), 0.5f));
   }
   Param::SetInt(Param::opmode, MOD_OFF);
   assert(utils::ProcessThrottle(0) == 0);
-  // Either rate can be disabled independently; duration=0 bypasses both.
   setup();
-  Param::SetFloat(Param::zcup, 0);
+  Param::SetFloat(Param::zcband, 0);
   utils::request = 20;
   assert(utils::ProcessThrottle(0) == 20);
+  Param::SetFloat(Param::zcband, 5);
+  Param::SetInt(Param::zctransition, 0);
   utils::request = -20;
-  assert(near(utils::ProcessThrottle(0), -0.2f));
-  Param::SetInt(Param::zctime, 0);
   assert(utils::ProcessThrottle(0) == -20);
+  // Sub-inverter-count increments accumulate in the production float state.
+  // IS300H MG2 scales by 35 counts per torque percentage point.
+  for (int sign=-1; sign<=1; sign+=2) {
+    setup();
+    Param::SetFloat(Param::zcband, 0.1f);
+    Param::SetInt(Param::zctransition, 1000);
+    utils::request = sign*20;
+    for (int tick=1; tick<=40; ++tick) {
+      const float out = utils::ProcessThrottle(0);
+      assert(near(out, sign*tick*0.001f));
+      const int raw = static_cast<int>(out*3500/100.0f);
+      if (tick<=28) assert(raw == 0);
+      if (tick>=29) assert(raw == sign);
+    }
+  }
   // Actual CalcThrottle: curve affects both maps, leaves endpoints/brake.
   setup();
   Param::SetInt(Param::speed, 2000);

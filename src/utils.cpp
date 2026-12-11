@@ -487,9 +487,8 @@ float ProcessThrottle(int speed) {
   }
 
   finalSpnt = utils::GetUserThrottleCommand();
-  const bool easingEnabled = (Param::GetFloat(Param::zcup) > 0 ||
-                             Param::GetFloat(Param::zcdown) > 0) &&
-                             Param::GetInt(Param::zctime) > 0;
+  const bool easingEnabled = Param::GetFloat(Param::zcband) > 0 &&
+                             Param::GetInt(Param::zctransition) > 0;
   if (easingEnabled) {
     const int direction = Param::GetInt(Param::dir);
     if (Param::GetInt(Param::opmode) != MOD_RUN ||
@@ -502,15 +501,7 @@ float ProcessThrottle(int speed) {
     // from the previous request when upstream explicitly requests zero.
     if (finalSpnt == 0)
       Throttle::ResetTorqueEasing();
-    finalSpnt = Throttle::EaseZeroCrossing(finalSpnt);
-    const float easedTarget = finalSpnt;
-    finalSpnt = Throttle::RampThrottle(easedTarget);
-    // The native regen ramp must not retain torque when magnitude is cut,
-    // or retain the old sign during a zero crossing.
-    if (easedTarget >= 0)
-      finalSpnt = MAX(0.0f, MIN(finalSpnt, easedTarget));
-    else
-      finalSpnt = MIN(0.0f, MAX(finalSpnt, easedTarget));
+    finalSpnt = Throttle::RampThrottle(finalSpnt);
   } else {
     Throttle::ResetTorqueEasing();
   }
@@ -542,7 +533,7 @@ float ProcessThrottle(int speed) {
     ErrorMessage::Post(ERR_TMPMMAX);
   }
 
-  // In easing mode, hard limits have final authority over both slew states.
+  // In easing mode, hard limits have final authority over the ramp state.
   // Disabled retains the original limits-then-ramp ordering exactly.
   if (!easingEnabled)
     finalSpnt = Throttle::RampThrottle(finalSpnt);

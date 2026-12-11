@@ -51,8 +51,8 @@ asymmetric ramp (positive torque reductions are immediate).
 
 Existing voltage/current/temperature/speed limits remain in the request path.
 See TORQUE_SHAPING.md for optional zero-crossing easing and pedal shaping.
-With easing enabled, hard limits run after both slew stages and reset their
-state to the final output; the following limits-before-ramp caveat applies
+With easing enabled, hard limits run after the band-limited native ramp and
+feed its state back to the final output; the following limits-before-ramp caveat applies
 when easing is disabled.
 This patch does not add BMS charge-limit integration or validate that existing
 limits meet the battery requirements. In particular, existing ramp state can
