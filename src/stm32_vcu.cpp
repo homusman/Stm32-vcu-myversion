@@ -637,6 +637,7 @@ static void Ms10Task(void) {
     selectedInverter->Task10Ms();
   } else {
     torquePercent = 0;
+    Throttle::ResetTorqueEasing();
     utils::displayThrottle(); // just displays pot and pot2 when not in run mode
                               // to allow throttle cal
   }
@@ -1445,3 +1446,4 @@ int main(void) {
 
   return 0;
 }
+

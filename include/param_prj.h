@@ -20,13 +20,18 @@
  */
 
 #define VER 2.40A
+// The Makefile supplies the checked-out Git revision; other build paths are
+// explicitly unidentified rather than pretending to be the base release.
+#ifndef ZV_GIT_REV
+#define ZV_GIT_REV unversioned
+#endif
 
 /* Entries must be ordered as follows:
    1. Saveable parameters (id != 0)
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding new parameter!): 157
+// Next param id (increase when adding new parameter!): 166
 /*              category     name         unit       min     max     default id
  */
 #define PARAM_LIST                                                             \
@@ -52,6 +57,12 @@
   PARAM_ENTRY(CAT_SETUP, ConfigCANOI, ONOFF, 0, 1, 0, 149)                     \
   PARAM_ENTRY(CAT_SETUP, UseRS232, ONOFF, 0, 1, 0, 155)                        \
   PARAM_ENTRY(CAT_SETUP, DriveInhibit, DRIVEINHIBITMODES, 0, 1, 0, 156)        \
+  PARAM_ENTRY(CAT_THROTTLE, spdoffset, ONOFF, 0, 1, 0, 157)                   \
+  PARAM_ENTRY(CAT_THROTTLE, zcband, "%", 0, 10, 0, 164)                       \
+  PARAM_ENTRY(CAT_THROTTLE, zctransition, "ms", 0, 5000, 0, 165)              \
+  PARAM_ENTRY(CAT_THROTTLE, pedalcurve, "%", 0, 100, 0, 162)                 \
+  PARAM_ENTRY(CAT_THROTTLE, creeptorque, "%", 0, 20, 0, 158)                  \
+  PARAM_ENTRY(CAT_THROTTLE, creepzerorpm, "rpm", 1, 10000, 300, 159)           \
   PARAM_ENTRY(CAT_THROTTLE, potmin, "dig", 0, 4095, 0, 7)                      \
   PARAM_ENTRY(CAT_THROTTLE, potmax, "dig", 0, 4095, 4095, 8)                   \
   PARAM_ENTRY(CAT_THROTTLE, pot2min, "dig", 0, 4095, 4095, 9)                  \
@@ -282,7 +293,7 @@
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".
 // clang-format off
-#define VERSTR STRINGIFY(4=VER)
+#define VERSTR STRINGIFY(4=VER) "-git." STRINGIFY(ZV_GIT_REV)
 // clang-format on
 
 #define PININFUNCS                                                             \
@@ -523,3 +534,4 @@ enum ccs_status {
 enum can_devices { CAN_DEV1 = 0, CAN_DEV2 = 1 };
 
 extern const char *errorListString;
+

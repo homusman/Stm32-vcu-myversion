@@ -20,6 +20,8 @@
 
 #include "throttle.h"
 #include "my_math.h"
+#include "speedoffset.h"
+#include "torqueshaping.h"
 
 #define POT_SLACK 200
 
@@ -58,6 +60,7 @@ float IDCprevspnt = 0;
 
 // internal variable, reused every time the function is called
 static float throttleRamped = 0.0;
+static int rampDirection = 0;
 static float SpeedFiltered = 0.0;
 
 static float regenlim = 0;
@@ -152,7 +155,7 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
     speed *= -1;
   }
 
-  if (dir == 0) // neutral no torque command
+  if (dir != 1 && dir != -1) // neutral/park/invalid: no torque command
   {
     return 0;
   }
@@ -207,6 +210,21 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
     potnom = TempAvgPos; // use the averaged pedal
   }
 
+  // Shape pedal travel after existing averaging, before either torque map.
+  // This leaves averaging thresholds and full-pedal torque unchanged.
+  potnom = TorqueShaping::Pedal(potnom, Param::GetFloat(Param::pedalcurve));
+
+  // Opt-in unified creep/lift-off regen in Drive. Keep the brake branch
+  // above and legacy Reverse behaviour. Blend endpoints so full pedal
+  // retains throtmax and creep is not simply added to driver torque.
+  if (dir == 1 && Param::GetBool(Param::spdoffset)) {
+    float offset = SpeedOffset::Endpoint(
+        speed, Param::GetFloat(Param::creeptorque),
+        Param::GetFloat(Param::creepzerorpm), regenRpm,
+        noregenreq ? 0.0f : regenmax);
+    return SpeedOffset::Blend(potnom, offset, throtmax);
+  }
+
   // Do clever bits for regen and such.
 
   if (speed < 100 ||
@@ -250,6 +268,13 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
  * @return float Ramped throttle command in percent, range [-100.0, 100.0].
  */
 float Throttle::RampThrottle(float potnom) {
+  const bool easing = Param::GetFloat(Param::zcband) > 0 &&
+                      Param::GetInt(Param::zctransition) > 0;
+  const int direction = Param::GetInt(Param::dir);
+  if (easing && direction != rampDirection) throttleRamped = 0;
+  rampDirection = direction;
+  if (easing && Param::GetBool(Param::din_brake) && potnom > 0) potnom = 0;
+  const float previous = throttleRamped;
   // make sure potnom is within the boundaries of [throtmin, throtmax]
   potnom = MIN(potnom, throtmax);
   potnom = MAX(potnom, throtmin);
@@ -278,7 +303,25 @@ float Throttle::RampThrottle(float potnom) {
     }
   }
 
+  if (easing) {
+    throttleRamped = TorqueShaping::LimitBand(
+        previous, potnom, Param::GetFloat(Param::zcband),
+        Param::GetInt(Param::zctransition), 10);
+    return throttleRamped;
+  }
   return potnom;
+}
+
+void Throttle::ResetTorqueEasing() {
+  if (Param::GetFloat(Param::zcband) > 0 &&
+      Param::GetInt(Param::zctransition) > 0) {
+    throttleRamped = 0;
+    rampDirection = 0;
+  }
+}
+
+void Throttle::TrackTorqueEasing(float actual) {
+  throttleRamped = actual;
 }
 
 float Throttle::CalcIdleSpeed(int speed) {
