@@ -49,3 +49,4 @@ jobs:
         run: |
           python3 tests/run_torque_shaping_tests.py
           python3 tests/version_test.py
+          python3 tests/run_shift_input_tests.py

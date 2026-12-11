@@ -1125,6 +1125,18 @@ static void UpdateShifter() {
   canInterface[1]->ClearUserMessages();
 }
 
+static void UpdateDirPins() {
+  if (Param::GetInt(Param::dirmode) == DIR_BUTTONINVERTED) {
+    // External pull-ups; floating inputs with software inversion.
+    DigIo::fwd_in.Configure(GPIOB, GPIO4, PinMode::INPUT_FLT_INV);
+    DigIo::rev_in.Configure(GPIOB, GPIO3, PinMode::INPUT_FLT_INV);
+  } else {
+    // Restore default floating config for every other dirmode
+    DigIo::fwd_in.Configure(GPIOB, GPIO4, PinMode::INPUT_FLT);
+    DigIo::rev_in.Configure(GPIOB, GPIO3, PinMode::INPUT_FLT);
+  }
+}
+
 // Whenever the user clears mapped can messages or changes the
 // CAN interface of a device, this will be called by the CanHardware module
 static void SetCanFilters() {
@@ -1274,6 +1286,8 @@ void Param::Change(Param::PARAM_NUM paramNum) {
   IOMatrix::AssignFromParamsAnalogue();
 
   preheater.ParamsChange();
+
+  UpdateDirPins();
 }
 
 static bool CanCallback(
