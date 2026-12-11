@@ -50,6 +50,10 @@ adding delay. The existing 50-sample pedal average remains, as does the existing
 asymmetric ramp (positive torque reductions are immediate).
 
 Existing voltage/current/temperature/speed limits remain in the request path.
+See TORQUE_SHAPING.md for optional zero-crossing easing and pedal shaping.
+With easing enabled, hard limits run after both slew stages and reset their
+state to the final output; the following limits-before-ramp caveat applies
+when easing is disabled.
 This patch does not add BMS charge-limit integration or validate that existing
 limits meet the battery requirements. In particular, existing ramp state can
 delay a reduction in negative torque because limiting happens before ramping.
@@ -68,8 +72,8 @@ Host test: g++ -std=c++11 -Wall -Wextra -Werror tests/speedoffset_test.cpp
 Tests cover curve endpoints, continuity-adjacent monotonic sweeps, bounds,
 pedal blending, drive derating, no-regen and invalid geometry.
 
-A full STM32 build and hardware tests are still required. This snapshot does not
-include the complete repository, dependencies or target toolchain.
+A full STM32 build and hardware tests are still required; host tests do not
+exercise the embedded dependencies, communications or target toolchain.
 Start with creep disabled (default), then verify brake cancellation, Drive /
 Neutral / Park / Reverse, no-regen, low drive limits, parameter errors, battery
 charge limits and rollback behaviour on a controlled test setup.

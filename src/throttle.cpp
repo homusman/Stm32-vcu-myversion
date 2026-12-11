@@ -21,6 +21,7 @@
 #include "throttle.h"
 #include "my_math.h"
 #include "speedoffset.h"
+#include "torqueshaping.h"
 
 #define POT_SLACK 200
 
@@ -59,6 +60,7 @@ float IDCprevspnt = 0;
 
 // internal variable, reused every time the function is called
 static float throttleRamped = 0.0;
+static TorqueShaping::ZeroCrossing zeroCrossing;
 static float SpeedFiltered = 0.0;
 
 static float regenlim = 0;
@@ -208,6 +210,10 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
     potnom = TempAvgPos; // use the averaged pedal
   }
 
+  // Shape pedal travel after existing averaging, before either torque map.
+  // This leaves averaging thresholds and full-pedal torque unchanged.
+  potnom = TorqueShaping::Pedal(potnom, Param::GetFloat(Param::pedalcurve));
+
   // Opt-in unified creep/lift-off regen in Drive. Keep the brake branch
   // above and legacy Reverse behaviour. Blend endpoints so full pedal
   // retains throtmax and creep is not simply added to driver torque.
@@ -291,6 +297,34 @@ float Throttle::RampThrottle(float potnom) {
   }
 
   return potnom;
+}
+
+float Throttle::EaseZeroCrossing(float target) {
+  static int previousDirection = 0;
+  const int direction = Param::GetInt(Param::dir);
+  if (direction != previousDirection ||
+      (target > 0 && throttleRamped < 0) ||
+      (target < 0 && throttleRamped > 0))
+    throttleRamped = 0;
+  previousDirection = direction;
+  return zeroCrossing.Step(target, Param::GetFloat(Param::zcup),
+                           Param::GetFloat(Param::zcdown),
+                           Param::GetInt(Param::zctime), 10,
+                           direction,
+                           Param::GetBool(Param::din_brake));
+}
+
+void Throttle::ResetTorqueEasing() {
+  zeroCrossing.Reset();
+  // Only change legacy ramp state when the new mode is enabled.
+  if ((Param::GetFloat(Param::zcup) > 0 ||
+       Param::GetFloat(Param::zcdown) > 0) && Param::GetInt(Param::zctime) > 0)
+    throttleRamped = 0;
+}
+
+void Throttle::TrackTorqueEasing(float actual) {
+  zeroCrossing.Track(actual);
+  throttleRamped = actual;
 }
 
 float Throttle::CalcIdleSpeed(int speed) {

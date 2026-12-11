@@ -487,6 +487,33 @@ float ProcessThrottle(int speed) {
   }
 
   finalSpnt = utils::GetUserThrottleCommand();
+  const bool easingEnabled = (Param::GetFloat(Param::zcup) > 0 ||
+                             Param::GetFloat(Param::zcdown) > 0) &&
+                             Param::GetInt(Param::zctime) > 0;
+  if (easingEnabled) {
+    const int direction = Param::GetInt(Param::dir);
+    if (Param::GetInt(Param::opmode) != MOD_RUN ||
+        (direction != 1 && direction != -1)) {
+      Throttle::ResetTorqueEasing();
+      Param::SetFloat(Param::potnom, 0);
+      return 0;
+    }
+    // Zero also covers upstream pedal fault returns. Never retain torque
+    // from the previous request when upstream explicitly requests zero.
+    if (finalSpnt == 0)
+      Throttle::ResetTorqueEasing();
+    finalSpnt = Throttle::EaseZeroCrossing(finalSpnt);
+    const float easedTarget = finalSpnt;
+    finalSpnt = Throttle::RampThrottle(easedTarget);
+    // The native regen ramp must not retain torque when magnitude is cut,
+    // or retain the old sign during a zero crossing.
+    if (easedTarget >= 0)
+      finalSpnt = MAX(0.0f, MIN(finalSpnt, easedTarget));
+    else
+      finalSpnt = MIN(0.0f, MAX(finalSpnt, easedTarget));
+  } else {
+    Throttle::ResetTorqueEasing();
+  }
 
   /* No Cruise allowed
   if (Param::Get(Param::cruisespeed) > 0)
@@ -515,14 +542,19 @@ float ProcessThrottle(int speed) {
     ErrorMessage::Post(ERR_TMPMMAX);
   }
 
-  finalSpnt = Throttle::RampThrottle(
-      finalSpnt); // Move ramping as last step -intro V2.30A
+  // In easing mode, hard limits have final authority over both slew states.
+  // Disabled retains the original limits-then-ramp ordering exactly.
+  if (!easingEnabled)
+    finalSpnt = Throttle::RampThrottle(finalSpnt);
 
   // make sure the torque percentage is NEVER out of range
   if (finalSpnt < -100.0f)
     finalSpnt = -100.0f;
   else if (finalSpnt > 100.0f)
     finalSpnt = 100.0f;
+
+  if (easingEnabled)
+    Throttle::TrackTorqueEasing(finalSpnt);
 
   Param::SetFloat(Param::potnom, finalSpnt);
 
@@ -771,3 +803,4 @@ void GS450hOilPump(uint16_t pumpdc) {
 }
 
 } // namespace utils
+
