@@ -218,10 +218,10 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
   // above and legacy Reverse behaviour. Blend endpoints so full pedal
   // retains throtmax and creep is not simply added to driver torque.
   if (dir == 1 && Param::GetBool(Param::spdoffset)) {
-    float offset = SpeedOffset::Endpoint(
-        speed, Param::GetFloat(Param::creeptorque),
-        Param::GetFloat(Param::creepzerorpm), regenRpm,
-        noregenreq ? 0.0f : regenmax);
+    float offset =
+        SpeedOffset::Endpoint(speed, Param::GetFloat(Param::creeptorque),
+                              Param::GetFloat(Param::creepzerorpm), regenRpm,
+                              noregenreq ? 0.0f : regenmax);
     return SpeedOffset::Blend(potnom, offset, throtmax);
   }
 
@@ -271,9 +271,11 @@ float Throttle::RampThrottle(float potnom) {
   const bool easing = Param::GetFloat(Param::zcband) > 0 &&
                       Param::GetInt(Param::zctransition) > 0;
   const int direction = Param::GetInt(Param::dir);
-  if (easing && direction != rampDirection) throttleRamped = 0;
+  if (easing && direction != rampDirection)
+    throttleRamped = 0;
   rampDirection = direction;
-  if (easing && Param::GetBool(Param::din_brake) && potnom > 0) potnom = 0;
+  if (easing && Param::GetBool(Param::din_brake) && potnom > 0)
+    potnom = 0;
   const float previous = throttleRamped;
   // make sure potnom is within the boundaries of [throtmin, throtmax]
   potnom = MIN(potnom, throtmax);
@@ -320,9 +322,7 @@ void Throttle::ResetTorqueEasing() {
   }
 }
 
-void Throttle::TrackTorqueEasing(float actual) {
-  throttleRamped = actual;
-}
+void Throttle::TrackTorqueEasing(float actual) { throttleRamped = actual; }
 
 float Throttle::CalcIdleSpeed(int speed) {
   int speederr = idleSpeed - speed;

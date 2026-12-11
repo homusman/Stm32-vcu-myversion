@@ -57,11 +57,11 @@
   PARAM_ENTRY(CAT_SETUP, ConfigCANOI, ONOFF, 0, 1, 0, 149)                     \
   PARAM_ENTRY(CAT_SETUP, UseRS232, ONOFF, 0, 1, 0, 155)                        \
   PARAM_ENTRY(CAT_SETUP, DriveInhibit, DRIVEINHIBITMODES, 0, 1, 0, 156)        \
-  PARAM_ENTRY(CAT_THROTTLE, spdoffset, ONOFF, 0, 1, 0, 157)                   \
-  PARAM_ENTRY(CAT_THROTTLE, zcband, "%", 0, 10, 0, 164)                       \
-  PARAM_ENTRY(CAT_THROTTLE, zctransition, "ms", 0, 5000, 0, 165)              \
-  PARAM_ENTRY(CAT_THROTTLE, pedalcurve, "%", 0, 100, 0, 162)                 \
-  PARAM_ENTRY(CAT_THROTTLE, creeptorque, "%", 0, 20, 0, 158)                  \
+  PARAM_ENTRY(CAT_THROTTLE, spdoffset, ONOFF, 0, 1, 0, 157)                    \
+  PARAM_ENTRY(CAT_THROTTLE, zcband, "%", 0, 10, 0, 164)                        \
+  PARAM_ENTRY(CAT_THROTTLE, zctransition, "ms", 0, 5000, 0, 165)               \
+  PARAM_ENTRY(CAT_THROTTLE, pedalcurve, "%", 0, 100, 0, 162)                   \
+  PARAM_ENTRY(CAT_THROTTLE, creeptorque, "%", 0, 20, 0, 158)                   \
   PARAM_ENTRY(CAT_THROTTLE, creepzerorpm, "rpm", 1, 10000, 300, 159)           \
   PARAM_ENTRY(CAT_THROTTLE, potmin, "dig", 0, 4095, 0, 7)                      \
   PARAM_ENTRY(CAT_THROTTLE, potmax, "dig", 0, 4095, 4095, 8)                   \
@@ -312,7 +312,8 @@
 #define POTMODES "0=SingleChannel, 1=DualChannel"
 #define BTNSWITCH "0=Button, 1=Switch, 2=CAN"
 #define DIRMODES                                                               \
-  "0=Button, 1=Switch, 2=ButtonReversed, 3=SwitchReversed, 4=DefaultForward, 5=ButtonLogicInverted"
+  "0=Button, 1=Switch, 2=ButtonReversed, 3=SwitchReversed, 4=DefaultForward, " \
+  "5=ButtonLogicInverted"
 #define INVMODES                                                               \
   "0=None, 1=Leaf_Gen1, 2=GS450H, 3=UserCAN, 4=OpenI, 5=Prius_Gen3, "          \
   "6=Outlander, 7=GS300H, 8=RearOutlander"
@@ -535,4 +536,3 @@ enum ccs_status {
 enum can_devices { CAN_DEV1 = 0, CAN_DEV2 = 1 };
 
 extern const char *errorListString;
-
