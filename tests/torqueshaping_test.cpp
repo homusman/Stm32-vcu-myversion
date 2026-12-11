@@ -12,7 +12,8 @@ int main() {
     for (int pedal = 0; pedal <= 100; ++pedal) {
       float mapped = Pedal(pedal, curve);
       assert(mapped >= previous - 0.0001f && mapped <= pedal + 0.0001f);
-      if (curve == 0) assert(mapped == pedal);
+      if (curve == 0)
+        assert(mapped == pedal);
       previous = mapped;
     }
   }
@@ -27,7 +28,8 @@ int main() {
   assert(LimitBand(20, -20, 5, 100, 10) == 5);
   assert(LimitBand(-20, 20, 5, 100, 10) == -5);
   float output = 5;
-  for (int i=0; i<20; ++i) output = LimitBand(output, -20, 5, 100, 10);
+  for (int i = 0; i < 20; ++i)
+    output = LimitBand(output, -20, 5, 100, 10);
   assert(near(output, -5)); // full crossing is twice the transition time
   assert(LimitBand(output, -20, 5, 100, 10) == -20);
   assert(near(LimitBand(1, 0.1f, 5, 100, 10), 0.5f));

@@ -21,9 +21,11 @@ def function(source, signature):
 
 
 throttle = (ROOT / "src/throttle.cpp").read_text(encoding="utf-8")
-process = function((ROOT / "src/utils.cpp").read_text(encoding="utf-8"),
-                   "float ProcessThrottle(int speed)")
-names = sorted(set(re.findall(r"Param::(\w+)", throttle + process)) -
+utils_source = (ROOT / "src/utils.cpp").read_text(encoding="utf-8")
+process = function(utils_source, "float ProcessThrottle(int speed)")
+reader = function(utils_source, "float GetUserThrottleCommand()").replace(
+    "float GetUserThrottleCommand()", "float GetPhysicalThrottleCommand()")
+names = sorted(set(re.findall(r"Param::(\w+)", throttle + process + reader)) -
                {"Get", "GetInt", "GetFloat", "GetBool", "GetAttrib",
                 "SetInt", "SetFloat"})
 shim = """
@@ -45,14 +47,32 @@ inline const Attribute* GetAttrib(PARAM_NUM) {
   static Attribute a = {100}; return &a;
 }
 }
-enum { MOD_OFF, MOD_RUN, ERR_TMPHSMAX, ERR_TMPMMAX };
+enum { MOD_OFF, MOD_RUN, ERR_TMPHSMAX, ERR_TMPMMAX, ERR_THROTTLE1,
+       ERR_THROTTLE2, ERR_THROTTLE12, ERR_THROTTLE12DIFF, ERR_THROTTLEMODE,
+       POTMODE_SINGLECHANNEL, POTMODE_DUALCHANNEL };
+namespace AnaIn {
+inline int* Values() { static int v[2] = {}; return v; }
+struct Input { int index; int Get() { return Values()[index]; } };
+extern Input throttle1, throttle2;
+}
+struct DummyPin { bool Get() { return false; } };
+struct DigIo { static DummyPin dummypin; };
+struct IOMatrix {
+  enum { NOREGEN };
+  static DummyPin* GetPinIn(int) { return &DigIo::dummypin; }
+};
 struct ErrorMessage { static void Post(int) {} };
 namespace utils {
 inline float changeFloat(float v, float a, float b, float c, float d) {
   return c + (v-a) * (d-c)/(b-a);
 }
 extern float request;
-inline float GetUserThrottleCommand() { return request; }
+extern bool usePhysical;
+float GetPhysicalThrottleCommand();
+inline void PostErrorIfRunning(int) {}
+inline float GetUserThrottleCommand() {
+  return usePhysical ? GetPhysicalThrottleCommand() : request;
+}
 }
 #endif
 """ % ", ".join(names)
@@ -62,12 +82,17 @@ integration = r"""
 #include "my_math.h"
 #include <cassert>
 #include <cmath>
+namespace AnaIn { Input throttle1 = {0}, throttle2 = {1}; }
+DummyPin DigIo::dummypin;
 namespace utils {
 float request = 0;
+bool usePhysical = false;
+READER_FUNCTION
 PROCESS_FUNCTION
 }
 static bool near(float a, float b) { return std::fabs(a-b) < 0.0002f; }
 static void setup() {
+  utils::usePhysical = false;
   for (int i=0; i<Param::PARAM_COUNT; ++i) Param::Values()[i] = 0;
   Param::SetInt(Param::opmode, MOD_RUN);
   Param::SetInt(Param::dir, 1);
@@ -100,22 +125,22 @@ int main() {
   assert(utils::ProcessThrottle(0) == 5); // catch band entry
   for (int i=1; i<=20; ++i) assert(near(utils::ProcessThrottle(0), 5-i*0.5f));
   assert(utils::ProcessThrottle(0) == -20);
-  // Brake regen uses the same rate, including across zero.
+  // Brake immediately removes drive, then regen uses band easing.
   setup();
   utils::request = 20;
   assert(near(utils::ProcessThrottle(0), 0.5f));
   Param::SetInt(Param::din_brake, 1);
   utils::request = -10;
-  assert(near(utils::ProcessThrottle(0), 0));
   assert(near(utils::ProcessThrottle(0), -0.5f));
+  assert(near(utils::ProcessThrottle(0), -1));
   // Native ramp can still be slower than easing.
   setup();
   Throttle::regenRamp = 0.1f;
   utils::request = -20;
   assert(near(utils::ProcessThrottle(0), -0.1f));
-  // Explicit zero (including upstream faults) clears retained torque.
+  // Valid zero releases regen at the existing native rate.
   utils::request = 0;
-  assert(utils::ProcessThrottle(0) == 0);
+  assert(near(utils::ProcessThrottle(0), 0));
   // Hard voltage and temperature cuts override the ramp and feed back zero.
   for (int sign=-1; sign<=1; sign+=2) {
     setup();
@@ -166,6 +191,86 @@ int main() {
       if (tick>=29) assert(raw == sign);
     }
   }
+  // Drive reductions use an independent down-ramp, with or without easing.
+  for (int easing=0; easing<=1; ++easing) {
+    setup();
+    if (!easing) Param::SetFloat(Param::zcband, 0);
+    utils::request = 20;
+    for (int i=0; i<12; ++i) utils::ProcessThrottle(0);
+    Param::SetFloat(Param::throtrampdown, 2);
+    utils::request = -10;
+    assert(near(utils::ProcessThrottle(0), 18));
+    assert(near(utils::ProcessThrottle(0), 16));
+    assert(near(utils::ProcessThrottle(30000), 14)); // no high-rpm bypass
+    utils::request = 13;
+    assert(near(utils::ProcessThrottle(0), 13)); // small reduction, no overshoot
+    utils::request = 0;
+    float previous = 13;
+    for (int i=0; i<40; ++i) {
+      const float out = utils::ProcessThrottle(0);
+      assert(out >= 0 && out <= previous && previous-out <= 2.0002f);
+      previous = out;
+    }
+    assert(previous == 0);
+    utils::request = 20;
+    for (int i=0; i<12; ++i) utils::ProcessThrottle(0);
+    utils::request = -10;
+    for (int i=0; i<60; ++i) utils::ProcessThrottle(0);
+    assert(near(utils::ProcessThrottle(0), -10));
+  }
+  // Brake, hard cuts and operating state override drive down-ramping.
+  setup();
+  Param::SetFloat(Param::zcband, 0);
+  Param::SetFloat(Param::throtrampdown, 0.01f);
+  utils::request = 20;
+  assert(utils::ProcessThrottle(0) == 20);
+  Param::SetInt(Param::din_brake, 1);
+  utils::request = -10;
+  assert(utils::ProcessThrottle(0) == -10);
+  for (int cut=0; cut<4; ++cut) {
+    setup();
+    Param::SetFloat(Param::zcband, 0);
+    Param::SetFloat(Param::throtrampdown, 2);
+    utils::request = 20;
+    assert(utils::ProcessThrottle(0) == 20);
+    if (cut==0) {
+      Param::SetFloat(Param::udcmin, 100);
+      Param::SetFloat(Param::udc, 90);
+    } else if (cut==1) Param::SetFloat(Param::tmpm, 110);
+    else if (cut==2) Param::SetInt(Param::dir, 0);
+    else Param::SetInt(Param::opmode, MOD_OFF);
+    utils::request = 0;
+    assert(utils::ProcessThrottle(0) == 0);
+  }
+  // A valid physical pedal at its minimum is lift-off, not a fault reset.
+  setup();
+  Param::SetFloat(Param::zcband, 0);
+  Param::SetFloat(Param::throtrampdown, 2);
+  utils::request = 20;
+  assert(utils::ProcessThrottle(0) == 20);
+  Throttle::potmin[0] = 1000;
+  Throttle::potmax[0] = 3000;
+  Throttle::regenmax = 0;
+  AnaIn::Values()[0] = 1000;
+  Param::SetInt(Param::potmode, POTMODE_SINGLECHANNEL);
+  utils::usePhysical = true;
+  assert(near(utils::ProcessThrottle(0), 18));
+  // Actual pedal fault returns clear a previously positive drive request.
+  for (int mode=0; mode<3; ++mode) {
+    setup();
+    Param::SetFloat(Param::zcband, 0);
+    Param::SetFloat(Param::throtrampdown, 0.01f);
+    utils::request = 20;
+    assert(utils::ProcessThrottle(0) == 20);
+    Throttle::potmin[0] = Throttle::potmin[1] = 1000;
+    Throttle::potmax[0] = Throttle::potmax[1] = 3000;
+    AnaIn::Values()[0] = AnaIn::Values()[1] = 0;
+    Param::SetInt(Param::potmode, mode==0 ? POTMODE_SINGLECHANNEL :
+                  mode==1 ? POTMODE_DUALCHANNEL : 99);
+    utils::usePhysical = true;
+    assert(utils::ProcessThrottle(0) == 0);
+    assert(utils::ProcessThrottle(0) == 0);
+  }
   // Actual CalcThrottle: curve affects both maps, leaves endpoints/brake.
   setup();
   Param::SetInt(Param::speed, 2000);
@@ -186,7 +291,7 @@ int main() {
   Param::SetInt(Param::speed, 2000);
   assert(Throttle::CalcThrottle(500, 0, true) == -10);
 }
-""".replace("PROCESS_FUNCTION", process)
+""".replace("PROCESS_FUNCTION", process).replace("READER_FUNCTION", reader)
 
 with tempfile.TemporaryDirectory(prefix="zv-torque-tests-") as directory:
     tmp = Path(directory)

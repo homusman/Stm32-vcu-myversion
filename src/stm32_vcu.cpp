@@ -1127,7 +1127,7 @@ static void UpdateShifter() {
 
 static void UpdateDirPins() {
   if (Param::GetInt(Param::dirmode) == DIR_BUTTONINVERTED) {
-    // Internal pull-up, inverted logic: switch-to-GND reads as active/true
+    // External pull-ups; floating inputs with software inversion.
     DigIo::fwd_in.Configure(GPIOB, GPIO4, PinMode::INPUT_FLT_INV);
     DigIo::rev_in.Configure(GPIOB, GPIO3, PinMode::INPUT_FLT_INV);
   } else {
@@ -1460,4 +1460,3 @@ int main(void) {
 
   return 0;
 }
-

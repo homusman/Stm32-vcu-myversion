@@ -105,6 +105,7 @@ float GetUserThrottleCommand() {
       // DigIo::err_out.Set();
       utils::PostErrorIfRunning(ERR_THROTTLE1);
       Param::SetInt(Param::potnom, 0);
+      Throttle::ResetTorqueEasing();
       return 0.0;
     }
 
@@ -148,12 +149,14 @@ float GetUserThrottleCommand() {
     {
       utils::PostErrorIfRunning(ERR_THROTTLE12);
 
+      Throttle::ResetTorqueEasing();
       return 0.0;
     }
   } else // (yet) unknown throttle mode
   {
     utils::PostErrorIfRunning(ERR_THROTTLEMODE);
 
+    Throttle::ResetTorqueEasing();
     return 0.0;
   }
 
@@ -250,9 +253,7 @@ void SelectDirection(Vehicle *vehicle, Shifter *shifter) {
       else
         userDirSelection = selectedDir;
     } else if (Param::GetInt(Param::dirmode) == DIR_BUTTONINVERTED) {
-      /* fwd_in/rev_in are reconfigured as INPUT_PU_INV (see UpdateDirPins()),
-      * din_forward/din_reverse behave exactly like normal active-high
-      * button inputs from here on. */
+      // DigIo inverts physical inputs; CAN requests remain active-high.
       if (Param::GetBool(Param::din_forward) &&
           Param::GetBool(Param::din_reverse))
         selectedDir = 0;
@@ -391,7 +392,7 @@ float ProcessUdc(int motorSpeed) {
     {
       if (udc2 > Param::GetFloat(Param::udcmin)) {
         // only update UDCsw if UDC2 is above udcmin
-        Param::SetFloat(Param::udcsw, udc2 - 20); 
+        Param::SetFloat(Param::udcsw, udc2 - 20);
         // Set udcsw to 20V under battery voltage
       }
     }
@@ -408,7 +409,7 @@ float ProcessUdc(int motorSpeed) {
       Param::SetFloat(Param::udc2, udc2);
       if (udc2 > Param::GetFloat(Param::udcmin)) {
         // only update UDCsw if UDC2 is above udcmin
-        Param::SetFloat(Param::udcsw, udc2 - 20); 
+        Param::SetFloat(Param::udcsw, udc2 - 20);
         // Set udcsw to 20V under battery voltage
       }
     } else {
@@ -502,7 +503,9 @@ float ProcessThrottle(int speed) {
   finalSpnt = utils::GetUserThrottleCommand();
   const bool easingEnabled = Param::GetFloat(Param::zcband) > 0 &&
                              Param::GetInt(Param::zctransition) > 0;
-  if (easingEnabled) {
+  const bool rampEnabled =
+      easingEnabled || Param::GetFloat(Param::throtrampdown) > 0;
+  if (rampEnabled) {
     const int direction = Param::GetInt(Param::dir);
     if (Param::GetInt(Param::opmode) != MOD_RUN ||
         (direction != 1 && direction != -1)) {
@@ -510,13 +513,9 @@ float ProcessThrottle(int speed) {
       Param::SetFloat(Param::potnom, 0);
       return 0;
     }
-    // Zero also covers upstream pedal fault returns. Never retain torque
-    // from the previous request when upstream explicitly requests zero.
-    if (finalSpnt == 0)
-      Throttle::ResetTorqueEasing();
+    // A valid zero request is normal lift-off and must ramp down. Fault
+    // returns clear the ramp explicitly in GetUserThrottleCommand instead.
     finalSpnt = Throttle::RampThrottle(finalSpnt);
-  } else {
-    Throttle::ResetTorqueEasing();
   }
 
   /* No Cruise allowed
@@ -546,9 +545,8 @@ float ProcessThrottle(int speed) {
     ErrorMessage::Post(ERR_TMPMMAX);
   }
 
-  // In easing mode, hard limits have final authority over the ramp state.
-  // Disabled retains the original limits-then-ramp ordering exactly.
-  if (!easingEnabled)
+  // Stateful lift-off/easing cannot delay hard torque cuts.
+  if (!rampEnabled)
     finalSpnt = Throttle::RampThrottle(finalSpnt);
 
   // make sure the torque percentage is NEVER out of range
@@ -557,7 +555,7 @@ float ProcessThrottle(int speed) {
   else if (finalSpnt > 100.0f)
     finalSpnt = 100.0f;
 
-  if (easingEnabled)
+  if (rampEnabled)
     Throttle::TrackTorqueEasing(finalSpnt);
 
   Param::SetFloat(Param::potnom, finalSpnt);
@@ -807,4 +805,3 @@ void GS450hOilPump(uint16_t pumpdc) {
 }
 
 } // namespace utils
-

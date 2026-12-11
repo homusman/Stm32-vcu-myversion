@@ -47,7 +47,9 @@ The existing pedal fault fallback policy is unchanged.
 
 No new rpm filter is introduced. Tune feedback slope from logged results before
 adding delay. The existing 50-sample pedal average remains, as does the existing
-asymmetric ramp (positive torque reductions are immediate).
+native regen ramp. Positive drive reductions now use throtrampdown (see
+TORQUE_SHAPING.md); setting it to zero restores immediate drive reductions
+outside any configured zero-crossing band.
 
 Existing voltage/current/temperature/speed limits remain in the request path.
 See TORQUE_SHAPING.md for optional zero-crossing easing and pedal shaping.

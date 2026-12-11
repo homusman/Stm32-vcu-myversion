@@ -218,10 +218,10 @@ float Throttle::CalcThrottle(int potval, int potIdx, bool brkpedal) {
   // above and legacy Reverse behaviour. Blend endpoints so full pedal
   // retains throtmax and creep is not simply added to driver torque.
   if (dir == 1 && Param::GetBool(Param::spdoffset)) {
-    float offset = SpeedOffset::Endpoint(
-        speed, Param::GetFloat(Param::creeptorque),
-        Param::GetFloat(Param::creepzerorpm), regenRpm,
-        noregenreq ? 0.0f : regenmax);
+    float offset =
+        SpeedOffset::Endpoint(speed, Param::GetFloat(Param::creeptorque),
+                              Param::GetFloat(Param::creepzerorpm), regenRpm,
+                              noregenreq ? 0.0f : regenmax);
     return SpeedOffset::Blend(potnom, offset, throtmax);
   }
 
@@ -271,9 +271,19 @@ float Throttle::RampThrottle(float potnom) {
   const bool easing = Param::GetFloat(Param::zcband) > 0 &&
                       Param::GetInt(Param::zctransition) > 0;
   const int direction = Param::GetInt(Param::dir);
-  if (easing && direction != rampDirection) throttleRamped = 0;
+  if (direction != rampDirection)
+    throttleRamped = 0;
   rampDirection = direction;
-  if (easing && Param::GetBool(Param::din_brake) && potnom > 0) potnom = 0;
+  const bool brake = Param::GetBool(Param::din_brake);
+  // Brake application removes positive drive immediately, independently of
+  // the configurable lift-off ramp. Regen still uses its existing ramp.
+  if (brake) {
+    if (potnom > 0)
+      potnom = 0;
+    if (throttleRamped > 0)
+      throttleRamped = 0;
+  }
+  throttleRamped = MAX(throtmin, MIN(throttleRamped, throtmax));
   const float previous = throttleRamped;
   // make sure potnom is within the boundaries of [throtmin, throtmax]
   potnom = MIN(potnom, throtmax);
@@ -292,7 +302,13 @@ float Throttle::RampThrottle(float potnom) {
   } else //(potnom < throttleRamped) // lower throttle command than currently
          // applied
   {
-    if (potnom >= 0) {
+    const float downRamp = Param::GetFloat(Param::throtrampdown);
+    if (throttleRamped > 0 && downRamp > 0 && !brake) {
+      // Shed drive torque towards zero before building lift-off regen.
+      // Do not reset the old positive state when the target changes sign.
+      throttleRamped = RAMPDOWN(throttleRamped, MAX(0.0f, potnom), downRamp);
+      potnom = throttleRamped;
+    } else if (potnom >= 0) {
       throttleRamped = potnom; // No ramping from high throttle to low throttle
     } else {
       if (throttleRamped > 0) {
@@ -313,16 +329,11 @@ float Throttle::RampThrottle(float potnom) {
 }
 
 void Throttle::ResetTorqueEasing() {
-  if (Param::GetFloat(Param::zcband) > 0 &&
-      Param::GetInt(Param::zctransition) > 0) {
-    throttleRamped = 0;
-    rampDirection = 0;
-  }
+  throttleRamped = 0;
+  rampDirection = 0;
 }
 
-void Throttle::TrackTorqueEasing(float actual) {
-  throttleRamped = actual;
-}
+void Throttle::TrackTorqueEasing(float actual) { throttleRamped = actual; }
 
 float Throttle::CalcIdleSpeed(int speed) {
   int speederr = idleSpeed - speed;
