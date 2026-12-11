@@ -44,3 +44,8 @@ jobs:
       - name: Run unit tests on host
         run: |
           test/test_vcu
+
+      - name: Run torque shaping and build identity regressions
+        run: |
+          python3 tests/run_torque_shaping_tests.py
+          python3 tests/version_test.py

@@ -49,3 +49,6 @@ test_vcu
 
 # hex output - only keep for releases
 stm32_vcu.hex
+
+# Python host tooling
+__pycache__/

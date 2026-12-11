@@ -49,6 +49,12 @@ OBJSL		= $(BINARY).o hwinit.o stm32scheduler.o params.o terminal.o terminal_prj.
 
 
 
+# Stamp the source revision at build time, including incremental rebuilds.
+PYTHON ?= python3
+VERSION_HEADER = $(OUT_DIR)/git_version.h
+CFLAGS += -include $(VERSION_HEADER)
+CPPFLAGS += -include $(VERSION_HEADER)
+
 OBJS     = $(patsubst %.o,$(OUT_DIR)/%.o, $(OBJSL))
 vpath %.c src/ libopeninv/src/
 vpath %.cpp src/ libopeninv/src/
@@ -98,6 +104,15 @@ directories: ${OUT_DIR}
 
 ${OUT_DIR}:
 	$(Q)${MKDIR_P} ${OUT_DIR}
+
+# The generator preserves the timestamp when the identity has not changed.
+.PHONY: FORCE
+FORCE:
+
+$(VERSION_HEADER): FORCE scripts/generate_git_version.py | $(OUT_DIR)
+	$(Q)$(PYTHON) scripts/generate_git_version.py $@
+
+$(OBJS): $(VERSION_HEADER) | $(OUT_DIR)
 
 $(BINARY): $(OBJS) $(LDSCRIPT)
 	@printf "  LD      $(subst $(shell pwd)/,,$(@))\n"
